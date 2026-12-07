@@ -4,7 +4,7 @@ interface HolographicCardProps {
     children: React.ReactNode;
     className?: string;
     style?: React.CSSProperties;
-    onClick?: () => void;
+    onClick?: (e: React.MouseEvent) => void;
 }
 
 export const HolographicCard: React.FC<HolographicCardProps> = ({ children, className, style, onClick }) => {

@@ -1688,11 +1688,45 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
           for (const ch of updates.channels) {
             const chId = ch.id || await databaseKernel.generateId();
             const chData = { id: chId, wallet_id: id, type: ch.type, balance: ch.balance, ...getSyncMetadata(false, ch.version) };
-            await databaseKernel.insert('channels', chData, true);
-            await offlineSyncService.enqueue('channels', chId, 'INSERT', chData);
+
+            // Upsert: Use REPLACE logic or INSERT OR REPLACE equivalent if supported, or check exist
+            // Actually existing code used INSERT (line 1691), which throws if ID exists? 
+            // databaseKernel.insert usually does INSERT.
+            // If ch.id exists, we should UPDATE it.
+            if (ch.id) {
+              // It's an update
+              await databaseKernel.update('channels', chId, chData);
+              await offlineSyncService.enqueue('channels', chId, 'UPDATE', { id: chId, ...chData });
+            } else {
+              // It's a new channel
+              await databaseKernel.insert('channels', chData);
+              await offlineSyncService.enqueue('channels', chId, 'INSERT', chData);
+            }
+
             finalChannels.push({ ...ch, id: chId, wallet_id: id, ...getSyncMetadata(false, ch.version) });
           }
           updatedChannels = finalChannels;
+
+          // DYNAMIC WALLET LOGIC: Auto-Create Channel for Parent (Missed in original implementation)
+          const currentWallet = state.wallets.find(w => w.id === id);
+          const activeParentId = updates.parentWalletId !== undefined ? updates.parentWalletId : currentWallet?.parentWalletId;
+
+          if (activeParentId) {
+            const parent = state.wallets.find(p => p.id === activeParentId);
+            if (parent) {
+              for (const ch of updates.channels) {
+                const parentHasChannel = parent.channels.some(pc => pc.type === ch.type);
+                if (!parentHasChannel) {
+                  console.log(`⚡ [Auto-Channel] Adding missing channel '${ch.type}' to Parent '${parent.name}' (via Update)`);
+                  const newChId = await databaseKernel.generateId();
+                  const meta = getSyncMetadata();
+                  const newChData = { id: newChId, wallet_id: parent.id, type: ch.type, balance: 0, ...meta }; // 0 balance principal
+                  await databaseKernel.insert('channels', newChData);
+                  await offlineSyncService.enqueue('channels', newChId, 'INSERT', newChData);
+                }
+              }
+            }
+          }
 
           // Background state sync for channels
           setState((prev: AppState) => ({

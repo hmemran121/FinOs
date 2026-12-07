@@ -1,4 +1,5 @@
-Supabase - howlader.mdemran121+finos@gmail.com_HowladerFinos121@
+Supabase - howlader.mdemran121+finos@gmail.com, HowladerFinos121@
+console.cron-job.org - howlader.mdemran121@gmail.com, howlader@cron-job@121
 
 
 DATABASE_URL=postgresql://postgres.liwnjbvintygnvhgbguw:howladerFinos@aws-1-ap-south-1.pooler.supabase.com:6543/postgres

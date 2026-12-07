@@ -51,8 +51,16 @@ const TransactionList: React.FC = () => {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [swipeId, setSwipeId] = useState<string | null>(null);
   const [swipeOffset, setSwipeOffset] = useState(0);
-  const touchStart = useRef<number | null>(null);
+  const touchStart = useRef<{ x: number, y: number } | null>(null);
+  const [isSwiping, setIsSwiping] = useState(false);
   const SWIPE_THRESHOLD = 60;
+  const GESTURE_MIN_THRESHOLD = 10;
+
+  const resetSwipes = () => {
+    setSwipeOffset(0);
+    setSwipeId(null);
+    setIsSwiping(false);
+  };
 
   const getCategory = (id: string) => categories.find(c => c.id === id);
   const getWallet = (id: string) => wallets.find(w => w.id === id);
@@ -152,7 +160,18 @@ const TransactionList: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3 pt-2 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
+    <div
+      className="space-y-3 pt-2 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20"
+      onScrollCapture={() => {
+        if (swipeOffset !== 0) resetSwipes();
+      }}
+      onClick={(e) => {
+        // If clicking background or anywhere else while a swipe is active, reset it
+        if (swipeOffset !== 0) {
+          resetSwipes();
+        }
+      }}
+    >
       <div className="space-y-2 px-1">
         <div className="flex justify-between items-center">
           <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-main)] transition-colors">
@@ -484,7 +503,11 @@ const TransactionList: React.FC = () => {
                                   <GlassCard
                                     className={`p-2 border-l-0 overflow-hidden active:scale-[0.98] transition-all duration-500 cursor-pointer hover:shadow-[0_20px_40px_rgba(0,0,0,0.3)] hover:border-blue-500/30 group/inner ${highlightedId === t.id ? 'ring-2 ring-blue-500 bg-blue-500/10' : ''}`}
                                     onClick={() => {
-                                      if (Math.abs(swipeOffset) < 10) setSelectedTransaction(t);
+                                      if (swipeOffset !== 0) {
+                                        resetSwipes();
+                                      } else {
+                                        setSelectedTransaction(t);
+                                      }
                                     }}
                                     id={`txn-${t.id}`}
                                     style={{
@@ -492,15 +515,46 @@ const TransactionList: React.FC = () => {
                                       transition: swipeId === t.id ? 'none' : 'transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1)'
                                     }}
                                     onTouchStart={(e) => {
-                                      touchStart.current = e.touches[0].clientX;
+                                      // If already swiping another card, reset it
+                                      if (swipeId && swipeId !== t.id) {
+                                        resetSwipes();
+                                      }
+
+                                      touchStart.current = {
+                                        x: e.touches[0].clientX,
+                                        y: e.touches[0].clientY
+                                      };
                                       setSwipeId(t.id);
+                                      setIsSwiping(false);
                                     }}
                                     onTouchMove={(e) => {
-                                      if (touchStart.current === null) return;
+                                      if (!touchStart.current) return;
+
                                       const currentX = e.touches[0].clientX;
-                                      const diff = currentX - touchStart.current;
-                                      if (diff < 0) { // Only swipe left
-                                        setSwipeOffset(Math.max(diff, -100));
+                                      const currentY = e.touches[0].clientY;
+                                      const diffX = currentX - touchStart.current.x;
+                                      const diffY = currentY - touchStart.current.y;
+
+                                      // If we already decided we are swiping, continue
+                                      if (isSwiping) {
+                                        if (diffX < 0) {
+                                          setSwipeOffset(Math.max(diffX, -100));
+                                        }
+                                        return;
+                                      }
+
+                                      // Decide gesture: if distance is significant
+                                      if (Math.abs(diffX) > GESTURE_MIN_THRESHOLD || Math.abs(diffY) > GESTURE_MIN_THRESHOLD) {
+                                        // Priority to horizontal swipe if it's dominant
+                                        if (Math.abs(diffX) > Math.abs(diffY)) {
+                                          setIsSwiping(true);
+                                          if (diffX < 0) {
+                                            setSwipeOffset(Math.max(diffX, -100));
+                                          }
+                                        } else {
+                                          // It's a vertical scroll, ignore further move for this gesture
+                                          touchStart.current = null;
+                                        }
                                       }
                                     }}
                                     onTouchEnd={() => {
@@ -511,6 +565,7 @@ const TransactionList: React.FC = () => {
                                         setSwipeId(null);
                                       }
                                       touchStart.current = null;
+                                      setIsSwiping(false);
                                     }}
                                   >
                                     <div className="flex justify-between items-center gap-2 relative z-10">
